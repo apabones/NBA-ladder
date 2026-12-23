@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NBA Ladder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EDF0F4; --surface:#FFFFFF; --ink:#15202B; --muted:#5B6878; --rule:#D6DCE4; --zebra:#F6F8FA;
+  --court:#1D3A8A; --hit:#1F8A4C; --miss:#C8372D; --chip:#E3E8EF; --warn:#A86A00;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0F1620; --surface:#17212E; --ink:#E6ECF2; --muted:#93A1B2; --rule:#273444; --zebra:#1B2634;
+    --court:#7D9BF7; --hit:#43C07A; --miss:#F06A5E; --chip:#22303F; --warn:#E3B341; color-scheme:dark; }
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.4 "Barlow",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--rule);padding:10px 12px 8px}
+h1{margin:0;font:700 24px "Barlow Condensed",sans-serif}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#upd{font-size:13px;color:var(--muted)}
+.ctl{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+select,button{font:600 16px "Barlow Condensed",sans-serif;border:1px solid var(--rule);background:var(--chip);color:inherit;border-radius:8px;padding:6px 8px}
+.tabs button{background:var(--surface)} .tabs button.on{background:var(--court);color:#fff;border-color:var(--court)}
+label.ck{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:4px}
+main{padding:10px 8px 60px}
+#note{font-size:13px;color:var(--muted);margin:0 4px 8px}
+.tbl{overflow-x:auto;background:var(--surface);border:1px solid var(--rule);border-radius:10px;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;font:500 14px "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+th,td{padding:5px 5px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th{position:sticky;top:0;background:var(--chip);font-weight:700;font-size:13px;cursor:pointer}
+th.on{color:var(--court)}
+td.l,th.l{text-align:left}
+tr.p td.l,thead th.l{position:sticky;left:0;z-index:1;background:var(--surface)} thead th.l{background:var(--chip);z-index:2}
+tbody tr.p:nth-child(even) td.l{background:var(--zebra)}
+tbody tr.p:nth-child(even) td{background:var(--zebra)}
+tr.team td{background:var(--surface);text-align:left;font:600 14px Barlow,sans-serif;padding:8px 6px;white-space:normal}
+tr.team .m{color:var(--muted);font-weight:500}
+.pn{font-weight:600;max-width:120px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom}
+.tm{color:var(--muted);font-size:12px}
+.up{color:var(--hit);font-weight:700} .dn{color:var(--miss);font-weight:700} .flat{color:var(--muted)}
+.cH{color:var(--hit);font-weight:700} .cM{color:var(--warn);font-weight:700} .cL{color:var(--muted)}
+tr.out td{color:var(--muted);text-decoration:line-through}
+tr.out td.st{text-decoration:none}
+.chip{display:inline-block;border-radius:999px;padding:1px 8px;margin:2px 3px 0 0;font:600 12px Barlow,sans-serif;background:var(--chip);cursor:pointer}
+.chip.o{background:var(--miss);color:#fff} .chip.q{background:var(--warn);color:#fff} .chip.i{background:var(--hit);color:#fff}
+.chip.new{outline:2px solid var(--court)}
+tr.why td{text-align:left;white-space:normal;font:400 13px/1.4 Barlow,sans-serif;color:var(--muted);background:var(--zebra)}
+.mk{font-size:12px} .nomk{color:var(--court);font-weight:700}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:12px;margin-bottom:12px;font-size:14px}
+.card h3{margin:0 0 6px;font:700 18px "Barlow Condensed",sans-serif}
+.err{color:var(--miss);padding:20px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>NBA Ladder</h1><span id="upd">loading…</span></div>
+  <div class="ctl tabs"><button data-tab="ladder" class="on">Ladder</button><button data-tab="movers">Movers</button><button data-tab="check">Check</button></div>
+  <div class="ctl">
+    <select id="stat"><option value="PRA">PRA</option><option value="PTS">Points</option><option value="FG3M">Threes</option><option value="AST">Assists</option><option value="REB">Rebounds</option><option value="MIN">Minutes</option></select>
+    <select id="team"></select>
+    <label class="ck"><input type="checkbox" id="qOut"> Questionable = out</label>
+  </div>
+</header>
+<main><p id="note"></p><div id="out"></div></main>
+<script>
+"use strict";
+/* NBA Ladder: who moves up when teammates sit.
+   Data comes from the Floor Screener repo (game logs, injuries, props, slate), so this site makes no API calls of its own.
+   Model, per team:
+     minutes for player B = his minutes with everyone available + the sum of what each missing teammate A adds to him.
+     What A adds to B is learned from this season's games A missed (recent games count more), pulled toward a position
+     rule when there is little history: A's minutes go mostly to players at his position with room to play more.
+     Projected stat = projected minutes x his per-minute rate (blended with his rate in games without tonight's missing players). */
+const DATA = "https://raw.githubusercontent.com/apabones/NBA-floor-screener/main/data/";
+const $ = id => document.getElementById(id);
+const STATN = {PRA: "PRA", PTS: "Points", FG3M: "Threes", AST: "Assists", REB: "Rebounds", MIN: "Minutes"};
+const STATS = ["PTS", "REB", "AST", "FG3M", "PRA", "MIN"];
+const P = {lambda: 8, half: 8, rotMin: 12, rateK: 60, absK: 120, missOut: 3};   /* tuned by the backtest */
+const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
+const fmt = x => x == null || isNaN(x) ? "–" : (Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(1));
+const sg = x => (x > 0 ? "+" : x < 0 ? "−" : "") + fmt(Math.abs(x));
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+const nwords = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’'.]/g, "")
+  .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, "").replace(/[^a-z ]/g, "").split(" ").filter(Boolean);
+const pnorm = s => nwords(s).join("");
+const lastName = n => { const w = String(n).split(" "); return w.length > 1 && /^(Jr\.?|Sr\.?|II|III|IV)$/.test(w[w.length - 1]) ? w[w.length - 2] : w[w.length - 1]; };
+
+let PL = new Map(), TEAMG = {}, TODAY = null, INJ = null, PROPS = null, PX = null, MODELS = {}, POSRATE = {};
+let tab = "ladder", openWhy = new Set(), sortKey = null;
+let OVR = {};
+const today = () => (TODAY && TODAY.date) || "";
+function loadOvr(){ try{ const o = JSON.parse(localStorage.getItem("nbaladder-ovr") || "{}"); OVR = o.date === today() ? o.map || {} : {}; }catch(e){ OVR = {}; } }
+function saveOvr(){ try{ localStorage.setItem("nbaladder-ovr", JSON.stringify({date: today(), map: OVR})); }catch(e){} }
+
+/* ---------- parse ---------- */
+function parseCSV(text){
+  const lines = text.split(/\r?\n/).filter(Boolean), head = lines[0].split(","), out = [];
+  for(let i = 1; i < lines.length; i++){
+    const cells = [], s = lines[i]; let cur = "", q = false;
+    for(let j = 0; j < s.length; j++){ const c = s[j];
+      if(q){ if(c === '"'){ if(s[j + 1] === '"'){ cur += '"'; j++; } else q = false; } else cur += c; }
+      else if(c === '"') q = true; else if(c === ","){ cells.push(cur); cur = ""; } else cur += c; }
+    cells.push(cur); const o = {}; head.forEach((h, k) => o[h] = cells[k]); out.push(o);
+  }
+  return out;
+}
+function build(rows){
+  PL = new Map(); TEAMG = {};
+  const tg = {};
+  for(const r of rows){
+    const min = parseFloat(r.MIN) || 0; if(min <= 0 || !r.PLAYER_ID) continue;
+    const n = k => parseFloat(r[k]) || 0;
+    const g = {gid: r.GAME_ID, date: r.GAME_DATE, team: r.TEAM_ABBREVIATION, min, PTS: n("PTS"), REB: n("REB"), AST: n("AST"), FG3M: n("FG3M"), FG3A: n("FG3A")};
+    g.PRA = g.PTS + g.REB + g.AST; g.MIN = min;
+    if(!PL.has(r.PLAYER_ID)) PL.set(r.PLAYER_ID, {id: r.PLAYER_ID, name: r.PLAYER_NAME, pos: (r.POSITION || "F").trim()[0] || "F", games: []});
+    PL.get(r.PLAYER_ID).games.push(g);
+    (tg[g.team] = tg[g.team] || new Map()).set(g.gid, g.date);
+  }
+  for(const p of PL.values()){
+    p.games.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    p.team = p.games[p.games.length - 1].team; p.byG = new Map(p.games.map(g => [g.gid, g]));
+    p.key = pnorm(p.name);
+  }
+  for(const t in tg) TEAMG[t] = [...tg[t].entries()].map(([gid, date]) => ({gid, date})).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.gid < b.gid ? -1 : 1));
+  /* league per-minute rate by position: the fallback for small samples */
+  POSRATE = {};
+  for(const pos of ["G", "F", "C"]){ POSRATE[pos] = {}; const gs = [...PL.values()].filter(p => p.pos === pos).flatMap(p => p.games), m = gs.reduce((s, g) => s + g.min, 0);
+    for(const s of STATS) POSRATE[pos][s] = s === "MIN" ? 1 : gs.reduce((a, g) => a + g[s], 0) / (m || 1); }
+}
+
+/* ---------- absences ----------
+   A missed team game G if he played for the team before G and either played for it again after G,
+   or has not played for anyone since (injured, not traded). */
+function absentIn(p, team, G, upto){
+  const tgs = p.games.filter(g => g.team === team && g.date <= upto);
+  if(!tgs.length || tgs[0].date >= G.date || p.byG.has(G.gid)) return false;
+  if(tgs[tgs.length - 1].date > G.date) return true;
+  return !p.games.some(g => g.team !== team && g.date > tgs[tgs.length - 1].date && g.date <= upto);
+}
+const POSSIM = {GG: 1, FF: 1, CC: 1, GF: .45, FG: .45, FC: .45, CF: .45, GC: .1, CG: .1};
+
+/* fit one team using its games before index `cut` (all games when cut is undefined) */
+function fitTeam(team, cut){
+  const all = TEAMG[team] || []; const games = all.slice(0, cut == null ? all.length : cut); if(games.length < 3) return null;
+  const upto = games[games.length - 1].date, nG = games.length, gi = new Map(games.map((g, i) => [g.gid, i]));
+  const mem = [...PL.values()].filter(p => p.games.some(g => g.team === team && gi.has(g.gid)));
+  const info = new Map();
+  for(const p of mem){
+    const tg = p.games.filter(g => g.team === team && gi.has(g.gid));
+    const last10 = games.slice(-10), avail = last10.filter(G => p.byG.has(G.gid)).length / last10.length;
+    info.set(p.id, {p, tg, avgMin: mean(tg.map(g => g.min)), n: tg.length, avail});
+  }
+  const rot = [...info.values()].filter(x => x.n >= 3 && x.avgMin >= P.rotMin).map(x => x.p);
+  const abs = new Map(rot.map(a => [a.id, new Uint8Array(nG).map((_, i) => absentIn(a, team, games[i], upto) ? 1 : 0)]));
+  /* position-rule prior: who would soak up A's minutes */
+  const prior = new Map();
+  for(const a of rot){
+    const ai = info.get(a.id), w = new Map(); let tot = 0;
+    for(const [id, c] of info){ if(id === a.id) continue;
+      const v = (POSSIM[a.pos + c.p.pos] ?? .3) * Math.max(2, 38 - c.avgMin) * Math.max(.05, c.avail); w.set(id, v); tot += v; }
+    for(const [id, v] of w) prior.set(a.id + "|" + id, ai.avgMin * v / (tot || 1));
+  }
+  const fits = new Map();
+  for(const [id, b] of info){
+    const feats = rot.filter(a => a.id !== id), k = feats.length;
+    const b0 = feats.map(a => prior.get(a.id + "|" + id) || 0);
+    const M = Array.from({length: k + 1}, () => new Float64Array(k + 1)), v = new Float64Array(k + 1);
+    for(const g of b.tg){
+      const i = gi.get(g.gid), w = Math.pow(.5, (nG - 1 - i) / P.half);
+      const z = [1, ...feats.map(a => abs.get(a.id)[i])];
+      let y = g.min; for(let j = 0; j < k; j++) y -= z[j + 1] * b0[j];
+      for(let r = 0; r <= k; r++){ if(!z[r]) continue; v[r] += w * z[r] * y; for(let c = 0; c <= k; c++) if(z[c]) M[r][c] += w * z[r] * z[c]; }
+    }
+    for(let j = 1; j <= k; j++) M[j][j] += P.lambda;
+    const sol = solve(M, v);
+    const beta = new Map(feats.map((a, j) => [a.id, b0[j] + sol[j + 1]]));
+    const nAbs = new Map(feats.map(a => [a.id, b.tg.filter(g => abs.get(a.id)[gi.get(g.gid)]).length]));
+    fits.set(id, {base: sol[0], beta, nAbs, prior: new Map(feats.map((a, j) => [a.id, b0[j]]))});
+  }
+  return {team, games, gi, info, rot, abs, fits, upto};
+}
+function solve(A, b){
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for(let c = 0; c < n; c++){
+    let piv = c; for(let r = c + 1; r < n; r++) if(Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+    [M[c], M[piv]] = [M[piv], M[c]]; const d = M[c][c]; if(Math.abs(d) < 1e-9) continue;
+    for(let r = 0; r < n; r++){ if(r === c) continue; const f = M[r][c] / d; if(f) for(let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => Math.abs(r[i]) < 1e-9 ? 0 : r[n] / r[i]);
+}
+/* per-minute rate, recent games weighted more, shrunk toward his position */
+function rateOf(p, s, games){
+  if(s === "MIN") return 1;
+  const gs = games || p.games; let num = 0, den = 0;
+  gs.forEach((g, i) => { const w = Math.pow(.5, (gs.length - 1 - i) / P.half); num += w * g[s]; den += w * g.min; });
+  return (num + P.rateK * POSRATE[p.pos][s]) / (den + P.rateK);
+}
+
+/* ---------- tonight ---------- */
+function outStatus(p, team, M){
+  const o = OVR[p.id]; if(o) return {st: o, src: "you"};
+  const inj = INJ && INJ.byKey.get(team + "|" + p.key);
+  if(inj){ const c = inj.status_code;
+    if(c === "out") return {st: "out", src: inj.status};
+    if(c === "questionable" || c === "day_to_day" || c === "doubtful") return {st: $("qOut").checked || c === "doubtful" ? "out" : "q", src: inj.status}; }
+  /* not on the report but missed the team's last few games: probably still out */
+  const g = M.games, lastN = g.slice(-P.missOut);
+  if(lastN.length === P.missOut && lastN.every(G => !p.byG.has(G.gid)) && p.team === team && M.info.get(p.id).avgMin >= P.rotMin)
+    return {st: "out", src: `missed last ${missedRun(p, g)}`};
+  return {st: "in", src: ""};
+}
+function missedRun(p, g){ let n = 0; for(let i = g.length - 1; i >= 0 && !p.byG.has(g[i].gid); i--) n++; return n; }
+
+function teamLadder(team, stat){
+  const M = MODELS[team]; if(!M) return null;
+  const roster = [...M.info.values()].filter(x => x.p.team === team);
+  const st = new Map(roster.map(x => [x.p.id, outStatus(x.p, team, M)]));
+  const outIds = roster.filter(x => st.get(x.p.id).st === "out").map(x => x.p.id);
+  const outRot = outIds.filter(id => M.abs.has(id));
+  /* fresh = played in one of the team's last 3 games; long-term absences are already in his recent numbers and the prices */
+  const recent = M.games.slice(-3), lastG = M.games[M.games.length - 1];
+  const fresh = new Set(outRot.filter(a => recent.some(G => PL.get(a).byG.has(G.gid))));
+  const longOut = outRot.filter(a => !fresh.has(a));
+  const rows = [];
+  for(const x of roster){
+    const p = x.p, f = M.fits.get(p.id), s0 = st.get(p.id), rAll = rateOf(p, stat);
+    /* projection with a given set of teammates out: minutes from the fit, rate blended with games they missed */
+    const projWith = ids => {
+      const parts = ids.filter(a => a !== p.id).map(a => ({a, add: f.beta.get(a) || 0, n: f.nAbs.get(a) || 0, fresh: fresh.has(a)}));
+      const pmin = Math.min(42, Math.max(0, f.base + parts.reduce((s, q) => s + q.add, 0)));
+      const H = x.tg.filter(g => ids.some(a => a !== p.id && M.abs.get(a)[M.gi.get(g.gid)]));
+      let rate = rAll;
+      if(stat !== "MIN" && H.length >= 3){ const sm = H.reduce((s, g) => s + g[stat], 0), mm = H.reduce((s, g) => s + g.min, 0); rate = (sm + P.absK * rAll) / (mm + P.absK); }
+      return {parts, pmin, H, rate, proj: pmin * rate};
+    };
+    const T = projWith(outRot), B = projWith(longOut);
+    const {parts, pmin, H, rate, proj} = T, healthyMin = Math.max(0, f.base), healthy = healthyMin * rAll, cur = B.proj;
+    const l5g = p.games.slice(-5), l5 = mean(l5g.map(g => g[stat])), l5min = mean(l5g.map(g => g.min));
+    /* a gain from someone who played last game is news the books may not have caught */
+    const isNew = parts.some(q => q.add >= 1 && PL.get(q.a).byG.has(lastG.gid));
+    rows.push({p, team, st: s0, out: s0.st === "out", pmin, healthyMin, rate, rAll, proj, healthy, cur, boost: proj - cur, l5, l5min, parts, H, isNew, f});
+  }
+  /* ranks: healthy ladder includes everyone, tonight's ladder only the available */
+  const rot = rows.filter(r => r.f.base >= 4 || r.out);
+  [...rot].sort((a, b) => b.healthy - a.healthy).forEach((r, i) => r.hRank = i + 1);
+  const act = rows.filter(r => !r.out && r.pmin >= 4).sort((a, b) => b.proj - a.proj);
+  act.forEach((r, i) => { r.rank = i + 1; r.move = r.hRank ? r.hRank - r.rank : 0; });
+  for(const r of act){ const c = conf(r, stat); Object.assign(r, c); }
+  return {team, rows: act, outs: rows.filter(r => r.out || r.st.st === "q" || OVR[r.p.id]).sort((a, b) => b.healthy - a.healthy), M};
+}
+/* confidence: how often he reached the rung in games without tonight's missing players */
+function conf(r, stat){
+  const px = priceFor(r.p, stat, r.proj);
+  const rung = px ? px.at : Math.max(1, Math.floor(r.proj));
+  const n = r.H.length, hits = r.H.filter(g => g[stat] >= rung).length;
+  const lvl = !r.parts.some(q => q.add >= .5) && Math.abs(r.boost) < .5 ? "-" : n >= 6 ? "H" : n >= 3 ? "M" : "L";
+  return {rung, n, hits, lvl, px};
+}
+function buildPrices(){
+  PX = new Map(); if(!PROPS) return;
+  const byKey = new Map([...PL.values()].map(p => [p.key, p]));
+  for(const r of PROPS.props){
+    const p = byKey.get(pnorm(r.player)); if(!p) continue;
+    const k = p.id + "|" + r.stat + "|" + r.at_least, rank = {novig: 0, draftkings: 1, fanduel: 2}[r.book] ?? 3, cur = PX.get(k);
+    if(!cur || rank < cur.rank) PX.set(k, {at: r.at_least, book: r.book, v: r.fair ?? r.prob, rank});
+  }
+}
+/* the priced rung closest below his projection (or the lowest one above, if nothing is below) */
+function priceFor(p, stat, proj){
+  if(!PX || stat === "MIN") return null;
+  let best = null, above = null;
+  for(let at = 1; at <= 70; at++){ const x = PX.get(p.id + "|" + stat + "|" + at); if(!x) continue;
+    if(at <= proj) best = x; else if(!above) above = x; }
+  return best || above;
+}
+const BOOK = {novig: "Novig", draftkings: "DK", fanduel: "FD"};
+
+/* ---------- render ---------- */
+function slateTeams(){ const s = []; ((TODAY && TODAY.games) || []).forEach(g => s.push([g.away, g], [g.home, g])); return s; }
+function gameText(g, team){ const t = (() => { try{ return new Date(g.start).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}); }catch(e){ return ""; } })();
+  return g.home === team ? `vs ${g.away} · ${t}` : `@ ${g.home} · ${t}`; }
+function fillTeams(){
+  const s = slateTeams(), sel = $("team"), cur = sel.value;
+  sel.innerHTML = `<option value="tonight">All tonight (${s.length})</option>` + s.map(([t, g]) => `<option value="${t}">${t} ${esc(gameText(g, t))}</option>`).join("") +
+    `<option disabled>──────</option>` + Object.keys(TEAMG).sort().filter(t => !s.some(x => x[0] === t)).map(t => `<option value="${t}">${t} (not playing)</option>`).join("");
+  if(cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+const COLS = [["rank", "#"], ["move", "Move"], ["name", "Player", "l"], ["proj", "Proj"], ["d", "Boost"], ["l5", "L5"], ["pmin", "Min"], ["conf", "Conf"]];
+function cellConf(r){
+  if(r.lvl === "-") return `<span class="cL">no change</span>`;
+  const c = r.lvl === "H" ? "cH" : r.lvl === "M" ? "cM" : "cL";
+  return r.n ? `<span class="${c}">${r.hits}/${r.n} at ${r.rung}+</span>` : `<span class="cL">pos rule</span>`;
+}
+function rowHTML(r, stat, extra){
+  const mv = r.move > 0 ? `<span class="up">▲${r.move}</span>` : r.move < 0 ? `<span class="dn">▼${-r.move}</span>` : `<span class="flat">–</span>`;
+  const d = r.boost, dc = d >= .5 ? "up" : d <= -.5 ? "dn" : "flat";
+  const md = Math.round(r.pmin - r.l5min);
+  const id = r.team + "|" + r.p.id;
+  const mk = extra ? `<td class="mk">${r.px ? `${r.px.at}+ ${Math.round(r.px.v * 100)}% ${BOOK[r.px.book] || r.px.book}` : `<span class="nomk">no market</span>`}</td>` : "";
+  let h = `<tr class="p" data-why="${id}"><td>${r.rank}</td><td>${mv}</td><td class="l"><span class="pn">${esc(r.p.name)}</span> <span class="tm">${extra ? r.team + " " : ""}${r.p.pos}</span>${extra && r.isNew ? ` <span class="chip new" title="a teammate who played last game is out">new</span>` : ""}</td>
+    <td><b>${fmt(r.proj)}</b></td><td class="${dc}">${sg(d)}</td><td>${fmt(r.l5)}</td><td>${Math.round(r.pmin)}${md ? ` <span class="${md >= 3 ? "up" : md <= -3 ? "dn" : "tm"}">${md > 0 ? "+" : "−"}${Math.abs(md)}</span>` : ""}</td><td>${cellConf(r)}</td>${mk}</tr>`;
+  if(openWhy.has(id)) h += `<tr class="why"><td colspan="${extra ? 9 : 8}">${why(r, stat)}</td></tr>`;
+  return h;
+}
+function why(r, stat){
+  const parts = r.parts.filter(q => Math.abs(q.add) >= .3).sort((a, b) => b.add - a.add)
+    .map(q => `${q.add >= 0 ? "+" : "−"}${Math.abs(q.add).toFixed(1)} min with ${esc(lastName(PL.get(q.a).name))} out${q.fresh ? " (fresh" : " (long-term"}, ${q.n >= 3 ? `learned from ${q.n} games` : q.n ? `${q.n} game${q.n > 1 ? "s" : ""} + position rule` : "position rule"})`);
+  const rate = stat === "MIN" ? "" : ` Rate ${r.rate.toFixed(2)} ${STATN[stat]} per minute${Math.abs(r.rate - r.rAll) >= .01 ? ` (${r.rAll.toFixed(2)} normally, ${r.rate > r.rAll ? "up" : "down"} in games without them)` : ""}.`;
+  const hist = r.n ? ` Without them: ${fmt(mean(r.H.map(g => g[stat])))} ${STATN[stat]} in ${Math.round(mean(r.H.map(g => g.min)))} min over ${r.n} games.` : "";
+  return `Usual ${Math.round(r.healthyMin)} min with everyone available. ${parts.length ? parts.join(" · ") + "." : "No minutes change from tonight's absences."}${rate}${hist}`;
+}
+function header(stat, extra){
+  return `<thead><tr>${COLS.map(([k, t, c]) => `<th class="${c || ""}${sortKey === k ? " on" : ""}" data-sort="${k}">${t}</th>`).join("")}${extra ? `<th class="l">Market</th>` : ""}</tr></thead>`;
+}
+const SORTF = {rank: r => r.rank, move: r => -r.move, name: r => r.p.name, proj: r => -r.proj, l5: r => -r.l5, d: r => -r.boost, pmin: r => -r.pmin, conf: r => -(r.n ? r.hits / r.n : -1)};
+function sortRows(rows){ if(!sortKey) return rows; const f = SORTF[sortKey]; return [...rows].sort((a, b) => { const x = f(a), y = f(b); return x < y ? -1 : x > y ? 1 : 0; }); }
+function outChips(L){
+  return L.outs.map(r => { const c = OVR[r.p.id] === "in" ? "i" : r.st.st === "out" ? "o" : "q";
+    return `<span class="chip ${c}" data-tog="${r.p.id}" title="${esc(r.st.src)}">${esc(lastName(r.p.name))} ${c === "o" ? "OUT" : c === "q" ? "Q" : "IN"}${r.st.src && c !== "i" && !/^(out|questionable)$/i.test(r.st.src) ? ` <span style="font-weight:500">· ${esc(r.st.src.toLowerCase())}</span>` : ""}</span>`; }).join("") || `<span class="m">nobody out</span>`;
+}
+function renderLadder(stat){
+  const sel = $("team").value, teams = sel === "tonight" ? slateTeams() : [[sel, slateTeams().find(x => x[0] === sel)?.[1]]];
+  $("note").textContent = `Ranked by projected ${STATN[stat].toLowerCase()} tonight. Move = places gained vs his usual spot on a healthy roster. Boost = what fresh absences (out, but played in the team's last 3 games) add to his current role. Min shows the change vs his last 5. Tap a player for why; tap an OUT/Q chip to flip him.`;
+  let h = "";
+  for(const [t, g] of teams){
+    const L = teamLadder(t, stat); if(!L) continue;
+    h += `<div class="tbl"><table>${header(stat)}<tbody><tr class="team"><td colspan="8">${t}${g ? ` <span class="m">${esc(gameText(g, t))}</span>` : ""}<br>${outChips(L)}</td></tr>${sortRows(L.rows).map(r => rowHTML(r, stat)).join("")}</tbody></table></div>`;
+  }
+  $("out").innerHTML = h || `<p class="err">No games found.</p>`;
+}
+function renderMovers(stat){
+  $("note").textContent = `Tonight's biggest boosts in ${STATN[stat].toLowerCase()} from fresh absences: teammates who played in their team's last 3 games but sit tonight. Long injuries are left out because his recent numbers and the prices already include them. Check Proj against L5 (what the books lean on) and the market. "No market" means none of Novig, DK or FD priced him. "New" means the gain comes from a teammate who played last game, so the books may be slow.`;
+  const rows = [];
+  for(const [t] of slateTeams()){ const L = teamLadder(t, stat); if(L) rows.push(...L.rows); }
+  rows.sort((a, b) => b.boost - a.boost);
+  const top = sortRows(rows.filter(r => r.boost >= .3).slice(0, 40));
+  $("out").innerHTML = top.length ? `<div class="tbl"><table>${header(stat, true)}<tbody>${top.map(r => rowHTML(r, stat, true)).join("")}</tbody></table></div>` : `<p class="note">No fresh absences boost anyone tonight. The Ladder tab still shows every team with its long-term injuries.</p>`;
+}
+function render(){
+  const stat = $("stat").value;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  $("team").hidden = tab !== "ladder";
+  if(tab === "ladder") renderLadder(stat); else if(tab === "movers") renderMovers(stat); else renderCheck(stat);
+  try{ localStorage.setItem("nbaladder-prefs", JSON.stringify({stat, team: $("team").value, tab, q: $("qOut").checked})); }catch(e){}
+}
+
+/* ---------- check: replay the season, predicting each game from the games before it ---------- */
+function backtest(stat, opts){
+  const o = Object.assign({}, P, opts || {}), keep = Object.assign({}, P); Object.assign(P, o);
+  const acc = {all: {n: 0, mM: 0, nM: 0, mS: 0, nS: 0}, news: {n: 0, mM: 0, nM: 0, mS: 0, nS: 0}, big: {n: 0, mM: 0, nM: 0, mS: 0, nS: 0}};
+  for(const team of Object.keys(TEAMG)){
+    const G = TEAMG[team];
+    for(let i = 12; i < G.length; i++){
+      const M = fitTeam(team, i); if(!M) continue; const g = G[i], prev = G[i - 1];
+      const outNow = M.rot.filter(a => absentIn(a, team, g, g.date));
+      const isNews = outNow.some(a => a.byG.has(prev.gid));
+      for(const [id, x] of M.info){
+        const pg = x.p.byG.get(g.gid); if(!pg || pg.team !== team || x.n < 3) continue;
+        const f = M.fits.get(id), add = outNow.filter(a => a.id !== id).reduce((s, a) => s + (f.beta.get(a.id) || 0), 0);
+        const pmin = Math.min(42, Math.max(0, f.base + add));
+        const before = x.p.games.filter(q => q.date < g.date), l5 = before.slice(-5); if(l5.length < 3) continue;
+        const rAll = rateOf(x.p, stat, before);
+        const H = x.tg.filter(q => outNow.some(a => a.id !== id && M.abs.get(a.id)[M.gi.get(q.gid)]));
+        let rate = rAll; if(stat !== "MIN" && H.length >= 3){ const sm = H.reduce((s, q) => s + q[stat], 0), mm = H.reduce((s, q) => s + q.min, 0); rate = (sm + P.absK * rAll) / (mm + P.absK); }
+        const errs = [Math.abs(pmin - pg.min), Math.abs(mean(l5.map(q => q.min)) - pg.min), Math.abs(pmin * rate - pg[stat]), Math.abs(mean(l5.map(q => q[stat])) - pg[stat])];
+        const buckets = ["all"]; if(isNews) buckets.push("news"); if(add >= 4) buckets.push("big");
+        for(const b of buckets){ const a = acc[b]; a.n++; a.mM += errs[0]; a.nM += errs[1]; a.mS += errs[2]; a.nS += errs[3]; }
+      }
+    }
+  }
+  Object.assign(P, keep);
+  return acc;
+}
+function renderCheck(stat){
+  $("note").textContent = "";
+  $("out").innerHTML = `<div class="card">Replaying the season… one moment.</div>`;
+  setTimeout(() => {
+    const A = backtest(stat), line = (lab, a) => a.n ? `<tr><td class="l">${lab}<br><span class="tm">${a.n} player-games</span></td><td>${(a.mM / a.n).toFixed(1)}</td><td>${(a.nM / a.n).toFixed(1)}</td><td class="${a.mM < a.nM ? "up" : "dn"}">${Math.round((1 - a.mM / a.nM) * 100)}%</td>${stat !== "MIN" ? `<td>${(a.mS / a.n).toFixed(1)}</td><td>${(a.nS / a.n).toFixed(1)}</td><td class="${a.mS < a.nS ? "up" : "dn"}">${Math.round((1 - a.mS / a.nS) * 100)}%</td>` : ""}</tr>` : "";
+    $("out").innerHTML = `<div class="card"><h3>How close is it?</h3>Every game since each team's 13th was predicted using only the games before it, then compared with what happened. Numbers are the average miss (lower is better), against simply using his last 5 games.</div>
+    <div class="tbl"><table><thead><tr><th class="l">Games</th><th>Model min</th><th>L5 min</th><th>Better</th>${stat !== "MIN" ? `<th>Model ${STATN[stat]}</th><th>L5 ${STATN[stat]}</th><th>Better</th>` : ""}</tr></thead><tbody>
+    ${line("All games", A.all)}${line("A teammate just went out", A.news)}${line("Model added 4+ min", A.big)}</tbody></table></div>
+    <div class="card">"Just went out" is the case you bet on: a rotation player who played the game before is missing. The Conf column shows how often he reached the rung in past games without tonight's missing players. Green = 6+ such games, yellow = 3 to 5, gray = fewer, so the projection leans on the position rule.</div>`;
+  }, 30);
+}
+
+/* ---------- events ---------- */
+document.querySelector(".tabs").addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; tab = b.dataset.tab; sortKey = null; render(); });
+["stat", "team", "qOut"].forEach(id => $(id).addEventListener("change", () => { sortKey = null; render(); }));
+$("out").addEventListener("click", e => {
+  const th = e.target.closest("th[data-sort]"); if(th){ const k = th.dataset.sort; sortKey = sortKey === k ? null : k; render(); return; }
+  const t = e.target.closest("[data-tog]"); if(t){ const id = t.dataset.tog;
+    /* one tap flips him from what the report says; a second tap goes back to the report */
+    if(OVR[id]) delete OVR[id]; else { const p = PL.get(id); OVR[id] = outStatus(p, p.team, MODELS[p.team]).st === "out" ? "in" : "out"; }
+    saveOvr(); render(); return; }
+  const r = e.target.closest("tr[data-why]"); if(r){ const k = r.dataset.why; openWhy.has(k) ? openWhy.delete(k) : openWhy.add(k); render(); }
+});
+
+/* ---------- load ---------- */
+(async () => {
+  try{
+    const get = async (f, json) => { const r = await fetch(DATA + f + "?t=" + Date.now(), {cache: "no-store"}); if(!r.ok) throw new Error(f); return json ? r.json() : r.text(); };
+    const meta = await get("latest.json", true);
+    const [text, td, inj, props] = await Promise.all([get(meta.file, false), get("today.json", true).catch(() => null), get("injuries.json", true).catch(() => null), get("props.json", true).catch(() => null)]);
+    TODAY = td; PROPS = props; INJ = inj;
+    if(INJ){ INJ.byKey = new Map((INJ.players || []).map(x => [x.team_abbr + "|" + pnorm(x.player_name), x])); }
+    build(parseCSV(text)); buildPrices(); loadOvr();
+    for(const t of Object.keys(TEAMG)) MODELS[t] = fitTeam(t);
+    $("upd").textContent = "data " + new Date(meta.updated).toLocaleString([], {month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit"}) + (INJ && INJ.updated ? " · injuries " + new Date(INJ.updated).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "");
+    fillTeams();
+    try{ const pr = JSON.parse(localStorage.getItem("nbaladder-prefs") || "{}"); if(pr.stat) $("stat").value = pr.stat; if(pr.team && [...$("team").options].some(o => o.value === pr.team)) $("team").value = pr.team; if(pr.tab) tab = pr.tab; $("qOut").checked = !!pr.q; }catch(e){}
+    render();
+  }catch(e){ $("out").innerHTML = `<p class="err">Couldn't load the Floor Screener data (${esc(e.message)}).</p>`; }
+})();
+</script>
+</body>
+</html>
