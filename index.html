@@ -40,6 +40,7 @@ tbody tr.p:nth-child(even) td.l{background:var(--zebra)}
 tbody tr.p:nth-child(even) td{background:var(--zebra)}
 tr.team td{background:var(--surface);text-align:left;font:600 14px Barlow,sans-serif;padding:8px 6px;white-space:normal}
 tr.team .m{color:var(--muted);font-weight:500}
+a.pn{color:inherit;text-decoration:underline dotted;text-underline-offset:3px}
 .pn{font-weight:600;max-width:120px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom}
 .tm{color:var(--muted);font-size:12px}
 .up{color:var(--hit);font-weight:700} .dn{color:var(--miss);font-weight:700} .flat{color:var(--muted)}
@@ -255,8 +256,9 @@ function teamLadder(team, stat){
 }
 /* confidence: how often he reached the rung in games without tonight's missing players */
 function conf(r, stat){
-  const px = priceFor(r.p, stat, r.proj);
-  const rung = px ? px.at : Math.max(1, Math.floor(r.proj));
+  let px, rung;
+  if(STEP5(stat)){ rung = rung5(r.proj); px = (PX && PX.get(r.p.id + "|" + stat + "|" + rung)) || priceFor(r.p, stat, r.proj); }
+  else { px = priceFor(r.p, stat, r.proj); rung = px ? px.at : Math.max(1, Math.floor(r.proj)); }
   const n = r.H.length, hits = r.H.filter(g => g[stat] >= rung).length;
   const lvl = !r.parts.some(q => q.add >= .5) && Math.abs(r.boost) < .5 ? "-" : n >= 6 ? "H" : n >= 3 ? "M" : "L";
   return {rung, n, hits, lvl, px};
@@ -279,6 +281,10 @@ function priceFor(p, stat, proj){
   return best || above;
 }
 const BOOK = {novig: "Novig", draftkings: "DK", fanduel: "FD"};
+/* points and PRA ladders on Novig and Polymarket move in 5s: show the nearest rung */
+const STEP5 = s => s === "PTS" || s === "PRA";
+const rung5 = x => Math.max(5, Math.round(x / 5) * 5);
+const FLOOR = "https://apabones.github.io/NBA-floor-screener/";
 
 /* ---------- render ---------- */
 function slateTeams(){ const s = []; ((TODAY && TODAY.games) || []).forEach(g => s.push([g.away, g], [g.home, g])); return s; }
@@ -302,8 +308,8 @@ function rowHTML(r, stat, extra){
   const md = Math.round(r.pmin - r.l5min);
   const id = r.team + "|" + r.p.id;
   const mk = extra ? `<td class="mk">${r.px ? `${r.px.at}+ ${Math.round(r.px.v * 100)}% ${BOOK[r.px.book] || r.px.book}` : `<span class="nomk">no market</span>`}</td>` : "";
-  let h = `<tr class="p" data-why="${id}"><td>${r.rank}</td><td>${mv}</td><td class="l"><span class="pn">${esc(r.p.name)}</span> <span class="tm">${extra ? r.team + " " : ""}${r.p.pos}</span>${extra && r.isNew ? ` <span class="chip new" title="a teammate who played last game is out">new</span>` : ""}</td>
-    <td><b>${fmt(r.proj)}</b></td><td class="${dc}">${sg(d)}</td><td>${fmt(r.l5)}</td><td>${Math.round(r.pmin)}${md ? ` <span class="${md >= 3 ? "up" : md <= -3 ? "dn" : "tm"}">${md > 0 ? "+" : "−"}${Math.abs(md)}</span>` : ""}</td><td>${cellConf(r)}</td>${mk}</tr>`;
+  let h = `<tr class="p" data-why="${id}"><td>${r.rank}</td><td>${mv}</td><td class="l"><a class="pn" href="${FLOOR}?player=${encodeURIComponent(r.p.id)}&amp;stat=${stat}" target="_blank" rel="noopener">${esc(r.p.name)}</a> <span class="tm">${extra ? r.team + " " : ""}${r.p.pos}</span>${extra && r.isNew ? ` <span class="chip new" title="a teammate who played last game is out">new</span>` : ""}</td>
+    <td>${STEP5(stat) ? `<b>${r.rung}+</b> <span class="tm">${fmt(r.proj)}</span>` : `<b>${fmt(r.proj)}</b>`}</td><td class="${dc}">${sg(d)}</td><td>${fmt(r.l5)}</td><td>${Math.round(r.pmin)}${md ? ` <span class="${md >= 3 ? "up" : md <= -3 ? "dn" : "tm"}">${md > 0 ? "+" : "−"}${Math.abs(md)}</span>` : ""}</td><td>${cellConf(r)}</td>${mk}</tr>`;
   if(openWhy.has(id)) h += `<tr class="why"><td colspan="${extra ? 9 : 8}">${why(r, stat)}</td></tr>`;
   return h;
 }
@@ -325,7 +331,7 @@ function outChips(L){
 }
 function renderLadder(stat){
   const sel = $("team").value, teams = sel === "tonight" ? slateTeams() : [[sel, slateTeams().find(x => x[0] === sel)?.[1]]];
-  $("note").textContent = `Ranked by projected ${STATN[stat].toLowerCase()} tonight. Move = places gained vs his usual spot on a healthy roster. Boost = what fresh absences (out, but played in the team's last 3 games) add to his current role. Min shows the change vs his last 5. Tap a player for why; tap an OUT/Q chip to flip him.`;
+  $("note").textContent = `Ranked by projected ${STATN[stat].toLowerCase()} tonight. Move = places gained vs his usual spot on a healthy roster. Boost = what fresh absences (out, but played in the team's last 3 games) add to his current role. Min shows the change vs his last 5. Points and PRA show the nearest 5-point rung (actual projection beside it). Tap a name for his Floor Screener card, the row for why, an OUT/Q chip to flip him.`;
   let h = "";
   for(const [t, g] of teams){
     const L = teamLadder(t, stat); if(!L) continue;
@@ -397,6 +403,7 @@ $("out").addEventListener("click", e => {
     /* one tap flips him from what the report says; a second tap goes back to the report */
     if(OVR[id]) delete OVR[id]; else { const p = PL.get(id); OVR[id] = outStatus(p, p.team, MODELS[p.team]).st === "out" ? "in" : "out"; }
     saveOvr(); render(); return; }
+  if(e.target.closest("a.pn")) return;   /* name opens his Floor Screener card in a new tab */
   const r = e.target.closest("tr[data-why]"); if(r){ const k = r.dataset.why; openWhy.has(k) ? openWhy.delete(k) : openWhy.add(k); render(); }
 });
 
